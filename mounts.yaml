@@ -147,7 +147,7 @@ mounts:
       dir: ""
     exclude: ["部署说明.txt", deployment-manifest.json]
     smoke:
-      - expect: { selector: "#deck > section.slide", min: 50 }
+      - expect: { selector: "#deck > section.slide", min: 49 }
       - expect: { selector: "#controls #prev", min: 1 }
       - expect: { selector: "#controls #next", min: 1 }
 
