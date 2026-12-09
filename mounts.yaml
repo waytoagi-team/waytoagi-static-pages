@@ -143,13 +143,14 @@ mounts:
     owner: noodles
     source:
       repo: waytoagi-team/waytoagi-partnership-20261109
-      ref: 2fb7746070d37e09d683d7f54aac18e2b5df146e
+      ref: d7ac6d402f5c5e29c788cff3e1770725501b55f7
       dir: ""
     exclude: ["部署说明.txt", deployment-manifest.json, i18n/, scripts/]
     smoke:
       - expect: { selector: "#deck > section.slide", min: 49 }
       - expect: { selector: "#controls #prev", min: 1 }
       - expect: { selector: "#controls #next", min: 1 }
+      - expect: { selector: "#controls .lang-switch a", min: 4 }
 
   - path: /douyin-ai-night-school/
     owner: noodles
