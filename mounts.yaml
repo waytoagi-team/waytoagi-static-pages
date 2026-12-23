@@ -143,7 +143,7 @@ mounts:
     owner: noodles
     source:
       repo: waytoagi-team/waytoagi-partnership-20261109
-      ref: 334409dbf246fff8e7d2f532859dc0df30dda5d2
+      ref: 529dbd0721e51f24e60419592d56078b85fe0ae8
       dir: ""
     exclude: ["部署说明.txt", deployment-manifest.json, i18n/, scripts/]
     smoke:
