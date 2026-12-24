@@ -19,6 +19,33 @@ www /_media/* → EdgeOne L7 规则（routes 管理）→ 私有 OSS（S3 协议
 - `build` 的敏感内容检查覆盖 Pages 文件和本次转存的 OSS 文件，25MB 限制只检查 Pages 文件。CI 和部署还执行 `python -m staticpages scan-secrets --gitleaks ./gitleaks`，扫描 `dist/` 及构建清单引用的 OSS 缓存文件，不设置扫描文件大小上限。
 - `media.prefix` 不能使用主站保留路径（如 `/api/`、`/_next/`、`/static/`），也不能与已登记 namespace 重叠。
 
+### 部署上传的进度与故障处理
+
+`staticpages/media.py` 对小于 16 MiB 的文件使用普通上传，达到 16 MiB 时使用串行分片上传，
+首选分片大小为 8 MiB（超大文件由 SDK 增大分片，确保不超过分片数上限）。每次重试会重新读取同一分片，
+不把整个文件载入内存；Content-Type、Cache-Control 和 sha256 元数据在初始化分片时写入。
+HEAD 返回相同 sha256 时仍直接跳过，同一 key 在一次部署中只处理一次。
+
+日志按 `media [文件序号/总数]` 输出 checking、skipped、uploading、completing 和 uploaded，立即刷新，
+上传回调最多每秒输出一次字节进度。重试中的字节使用已发送位置的最大值，不累计重复发送的字节；
+`uploading` 达到总字节数仍不代表对象完成，只有普通上传或分片合并成功才输出 `uploaded`。
+不输出凭证、签名 URL、upload ID 或 SDK 原始异常内容。无数据流动时可能暂时没有新的字节日志。
+
+所有 OSS 请求显式使用 10 秒连接超时、60 秒读空闲超时（经 SDK 的 `connect_timeout` 参数传给 requests）。
+这是网络连接/空闲超时，**不是整个文件或请求的绝对墙钟期限**，持续有数据的慢速传输仍可能更久。
+每个操作最多尝试 3 次，仅连接/超时 RequestError 和 HTTP 408/429/500/502/503/504 重试，等待 1 秒、2 秒；
+证书、URL 等客户端配置错误不重试。
+HEAD 的 404 视为不存在，403 等永久错误立即停止；本地文件大小不匹配也会在写入前停止。
+任何最终失败都会中断部署，不进入 Pages 发布、清缓存和通知步骤。
+
+分片 ETag 仅在本次进程内记录，合并时显式提交，不使用 `resumable_upload`、ListParts 或 ListMultipartUploads。
+初始化、上传分片与合并仅需现有 `oss:PutObject`，HEAD 使用现有 `oss:GetObject`，无需修改 RAM 权限。
+参见 [OSS Python 分片上传及权限说明](https://www.alibabacloud.com/help/en/oss/developer-reference/use-oss-python-sdk-to-multipart-upload)。
+不调用需要额外授权的 AbortMultipartUpload：失败、中断、或初始化成功但响应丢失时，可能留下未合并分片，
+需由已有存储管理流程处理；本改动不修改权限或生命周期规则。没有跨进程断点续传，重新运行会重新分片上传。
+合并成功但响应丢失时，有限重试可能收到 NoSuchUpload 并保守地终止部署；下次运行由 HEAD 的 sha256 跳过已完成对象。
+已成功上传的其他对象保留，但失败的部署不会发布新的 Pages 跳转。
+
 ## HTML / CSS 不会转存：太大时 CI 拒绝
 
 `.html` / `.htm` / `.css` 会按自己的地址解析相对 URL（页面里的 `src="img/a.png"`、CSS 里的 `url(font.woff2)`），302 到 `/_media/<hash>` 之后这些引用都会失效。所以这类文件**始终留在 Pages**，一旦达到 `media.min_bytes`（20MB），CI 直接拒绝，并在报错里给出拆分建议：
